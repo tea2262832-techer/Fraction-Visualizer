@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>分数支援アプリ</title>
+  
+  <!-- Tailwind CSS (ブラウザでの動的コンパイル用) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts -->
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap');
+    
+    /* Hide number input arrows */
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
+    }
+    
+    body {
+      font-family: 'Roboto', sans-serif;
+    }
+  </style>
+
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel (JSXをブラウザで変換するため) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- JSXコードの記述エリア -->
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // --- アイコンコンポーネント (lucide-reactの代わり) ---
+    const PieChartIcon = ({ className, strokeWidth }) => (
+      <svg 
+        xmlns="http://www.w3.org/2000/svg" 
+        viewBox="0 0 24 24" 
+        fill="none" 
+        stroke="currentColor" 
+        strokeWidth={strokeWidth || 2} 
+        strokeLinecap="round" 
+        strokeLinejoin="round" 
+        className={className}
+      >
+        <path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path>
+        <path d="M22 12A10 10 0 0 0 12 2v10z"></path>
+      </svg>
+    );
+
+    // --- Utility Functions for SVG Drawing ---
+    const polarToCartesian = (centerX, centerY, radius, angleInDegrees) => {
+      const angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
+      return {
+        x: Math.round((centerX + (radius * Math.cos(angleInRadians))) * 1000) / 1000,
+        y: Math.round((centerY + (radius * Math.sin(angleInRadians))) * 1000) / 1000
+      };
+    };
+
+    const getSectorPath = (x, y, radius, startAngle, endAngle) => {
+      const start = polarToCartesian(x, y, radius, startAngle);
+      const end = polarToCartesian(x, y, radius, endAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+
+      return [
+        "M", x, y,
+        "L", start.x, start.y,
+        "A", radius, radius, 0, largeArcFlag, 1, end.x, end.y,
+        "Z"
+      ].join(" ");
+    };
+
+    // --- Component: Individual Fraction Circle ---
+    const FractionCircle = ({ fillCount, denominator }) => {
+      const radius = 46.5;
+      const center = 50;
+      
+      // Create dividing lines
+      const lines = [];
+      if (denominator > 1) {
+        for (let i = 0; i < denominator; i++) {
+          const angle = (i / denominator) * 360;
+          const p = polarToCartesian(center, center, radius, angle);
+          lines.push(
+            <line
+              key={`line-${i}`}
+              x1={center}
+              y1={center}
+              x2={p.x}
+              y2={p.y}
+              stroke="#ffffff"
+              strokeWidth="1.5"
+              className="transition-all duration-300"
+            />
+          );
+        }
+      }
+
+      const isFull = fillCount === denominator;
+      const isEmpty = fillCount === 0;
+
+      return (
+        <div className="w-24 h-24 sm:w-32 sm:h-32 md:w-40 md:h-40 lg:w-48 lg:h-48 transform transition-transform duration-500 hover:scale-105">
+          <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-sm">
+            {/* Background Circle */}
+            <circle cx={center} cy={center} r={radius} fill="#f1f5f9" />
+            
+            {/* Filled Sector or Full Circle */}
+            {!isEmpty && (
+              isFull ? (
+                <circle 
+                  cx={center} 
+                  cy={center} 
+                  r={radius} 
+                  fill="#6366f1" 
+                  className="transition-all duration-500 ease-in-out"
+                />
+              ) : (
+                <path
+                  d={getSectorPath(center, center, radius, 0, (fillCount / denominator) * 360)}
+                  fill="#6366f1"
+                  className="transition-all duration-500 ease-in-out"
+                />
+              )
+            )}
+            
+            {/* Dividing Lines */}
+            {lines}
+
+            {/* Outer Border (追加: 外枠の線) */}
+            <circle cx={center} cy={center} r={radius} fill="none" stroke="#cbd5e1" strokeWidth="3" />
+          </svg>
+        </div>
+      );
+    };
+
+    // --- Component: Individual Fraction Bar ---
+    const FractionBar = ({ fillCount, denominator }) => {
+      return (
+        // 角が丸くならないように rounded-xl などを削除し、プレーンな四角にしています
+        <div className="w-32 h-10 sm:w-48 sm:h-12 md:w-64 md:h-16 lg:w-80 lg:h-20 border-[3px] border-slate-300 flex transform transition-transform duration-500 hover:scale-105 shadow-sm bg-white">
+          {Array.from({ length: denominator }).map((_, i) => (
+            <div 
+              key={i} 
+              className={`flex-1 border-r-[3px] border-slate-300 last:border-r-0 transition-colors duration-500 ${i < fillCount ? 'bg-[#6366f1]' : 'bg-slate-100'}`}
+            />
+          ))}
+        </div>
+      );
+    };
+
+    // --- Component: Individual Fraction Line ---
+    const FractionLine = ({ fillCount, denominator }) => {
+      return (
+        <div className="w-48 sm:w-64 md:w-80 lg:w-96 h-28 relative flex flex-col justify-center transform transition-transform duration-500 hover:scale-105 mx-4 mt-2 border-[3px] border-slate-300 bg-white rounded-xl px-8 shadow-sm">
+          <div className="relative w-full h-8">
+            {/* Base line */}
+            <div className="absolute left-0 right-0 h-2 bg-slate-200 top-1/2 -translate-y-1/2 rounded-full" />
+            
+            {/* Filled line */}
+            <div 
+              className="absolute left-0 h-2 bg-[#6366f1] top-1/2 -translate-y-1/2 transition-all duration-500 z-10 rounded-full" 
+              style={{ width: `${(fillCount / denominator) * 100}%` }}
+            />
+
+            {/* Ticks */}
+            {Array.from({ length: denominator + 1 }).map((_, i) => (
+              <div 
+                key={i} 
+                className="absolute w-1 h-8 bg-slate-400 top-1/2 -translate-y-1/2 z-20 rounded-full"
+                style={{ left: `${(i / denominator) * 100}%`, transform: 'translate(-50%, -50%)' }}
+              />
+            ))}
+            
+            {/* Marker */}
+            <div 
+              className="absolute w-4 h-4 rounded-full bg-indigo-600 top-1/2 -translate-y-1/2 z-30 transition-all duration-500 shadow-md border-2 border-white box-content"
+              style={{ left: `${(fillCount / denominator) * 100}%`, transform: 'translate(-50%, -50%)' }}
+            />
+          </div>
+          {/* 0 and 1 Labels */}
+          <div className="relative w-full h-6 mt-1 text-black font-bold text-lg">
+            <div className="absolute left-0" style={{ transform: 'translateX(-50%)' }}>0</div>
+            <div className="absolute right-0" style={{ transform: 'translateX(50%)' }}>1</div>
+          </div>
+        </div>
+      );
+    };
+
+    // --- Main Application Component ---
+    function App() {
+      const [numerator, setNumerator] = useState('');
+      const [denominator, setDenominator] = useState('');
+      const [circles, setCircles] = useState([]);
+      const [shape, setShape] = useState('circle'); // 'circle', 'bar', 'line'
+
+      // Calculate circles when inputs change
+      useEffect(() => {
+        // どちらかが未入力の場合は図形を表示しない
+        if (numerator === '' || denominator === '') {
+          setCircles([]);
+          return;
+        }
+
+        const num = Math.max(0, parseInt(numerator) || 0);
+        const den = Math.max(1, parseInt(denominator) || 1);
+
+        const fullCircles = Math.floor(num / den);
+        const remainder = num % den;
+        
+        let newCircles = [];
+        
+        // Prevent rendering too many circles to avoid performance issues
+        if (fullCircles > 50) {
+           newCircles = [{ type: 'error', message: '数が大きすぎます' }];
+        } else {
+          for (let i = 0; i < fullCircles; i++) {
+            newCircles.push({ fill: den, den: den });
+          }
+          if (remainder > 0 || num === 0) {
+            newCircles.push({ fill: remainder, den: den });
+          }
+        }
+        
+        setCircles(newCircles);
+      }, [numerator, denominator]);
+
+      // テーマカラーの定義
+      const themeColors = {
+        circle: {
+          bg: 'bg-orange-50',
+          tabArea: 'bg-orange-100',
+          border: 'border-orange-200',
+          activeTab: 'bg-orange-50 text-black border-orange-200',
+          inactiveTab: 'bg-orange-200 text-orange-700 border-transparent hover:bg-orange-50 hover:text-black',
+          footerBg: 'bg-orange-100/50',
+        },
+        bar: {
+          bg: 'bg-sky-50',
+          tabArea: 'bg-sky-100',
+          border: 'border-sky-200',
+          activeTab: 'bg-sky-50 text-black border-sky-200',
+          inactiveTab: 'bg-sky-200 text-sky-700 border-transparent hover:bg-sky-50 hover:text-black',
+          footerBg: 'bg-sky-100/50',
+        },
+        line: {
+          bg: 'bg-emerald-50',
+          tabArea: 'bg-emerald-100',
+          border: 'border-emerald-200',
+          activeTab: 'bg-emerald-50 text-black border-emerald-200',
+          inactiveTab: 'bg-emerald-200 text-emerald-700 border-transparent hover:bg-emerald-50 hover:text-black',
+          footerBg: 'bg-emerald-100/50',
+        }
+      };
+      const colors = themeColors[shape];
+
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 md:p-8 text-gray-800">
+          <div className="max-w-6xl w-full">
+            {/* Header */}
+            <div className="bg-indigo-500 text-white rounded-t-3xl shadow-md p-6 md:p-8 flex items-center gap-4">
+              <PieChartIcon className="w-10 h-10" strokeWidth={2.5} />
+              <h1 className="text-2xl md:text-3xl font-bold tracking-wide">分数ビジュアライザー</h1>
+            </div>
+
+            {/* Main Content Area (左右割合レイアウト) */}
+            <div className="bg-white shadow-xl rounded-b-3xl flex flex-col md:flex-row min-h-[600px] overflow-hidden">
+              
+              {/* Controls Section (Left 30%) */}
+              <div className="w-full md:w-[30%] flex flex-col items-center justify-center bg-indigo-50/30 p-8 md:p-12 border-b md:border-b-0 md:border-r-2 border-slate-200">
+                <h2 className="text-base md:text-lg uppercase tracking-widest text-indigo-500 font-bold mb-8">分数を入力</h2>
+                
+                {/* 分母・分子の距離を近づけるため gap を 0 に変更し、線のマージンを減らしました */}
+                <div className="flex flex-col items-center gap-0">
+                  {/* Numerator Input */}
+                  <input
+                    type="number"
+                    value={numerator}
+                    onChange={(e) => setNumerator(e.target.value === '' ? '' : parseInt(e.target.value))}
+                    onBlur={() => setNumerator(prev => prev === '' ? '' : Math.max(0, parseInt(prev) || 0))}
+                    onWheel={(e) => e.target.blur()}
+                    className="w-32 md:w-40 h-24 md:h-28 text-center text-6xl md:text-7xl font-bold text-black border-4 border-slate-300 focus:border-indigo-400 outline-none bg-white transition-all py-0 rounded-2xl shadow-inner"
+                  />
+
+                  {/* Divider Line (色を黒に変更) */}
+                  <div className="w-32 md:w-40 h-1.5 md:h-2 bg-black rounded-full my-3"></div>
+
+                  {/* Denominator Input */}
+                  <input
+                    type="number"
+                    value={denominator}
+                    onChange={(e) => setDenominator(e.target.value === '' ? '' : parseInt(e.target.value))}
+                    onBlur={() => setDenominator(prev => prev === '' ? '' : Math.max(1, parseInt(prev) || 1))}
+                    onWheel={(e) => e.target.blur()}
+                    className="w-32 md:w-40 h-24 md:h-28 text-center text-6xl md:text-7xl font-bold text-black border-4 border-slate-300 focus:border-indigo-400 outline-none bg-white transition-all py-0 rounded-2xl shadow-inner"
+                  />
+                </div>
+
+                <div className="mt-16 text-center text-slate-500 text-sm md:text-base font-medium bg-white/50 px-6 py-4 rounded-2xl">
+                  <p>数字を入力すると、</p>
+                  <p>右側の図形が自動で変わります。</p>
+                </div>
+              </div>
+
+              {/* Visualization Section (Right 70%) */}
+              <div className={`w-full md:w-[70%] flex flex-col relative transition-colors duration-500 ${colors.bg}`}>
+                
+                {/* Spreadsheet-like Tabs (スプレッドシート風のタブ) */}
+                <div className={`flex items-end px-4 pt-4 border-b transition-colors duration-500 ${colors.tabArea} ${colors.border}`}>
+                  <button
+                    onClick={() => setShape('circle')}
+                    className={`px-6 py-2 md:py-3 rounded-t-lg font-bold text-sm md:text-base border border-b-0 transition-colors ${shape === 'circle' ? colors.activeTab + ' relative z-10' : colors.inactiveTab} mr-1`}
+                    style={{ marginBottom: shape === 'circle' ? '-1px' : '0' }}
+                  >
+                    円
+                  </button>
+                  <button
+                    onClick={() => setShape('bar')}
+                    className={`px-6 py-2 md:py-3 rounded-t-lg font-bold text-sm md:text-base border border-b-0 transition-colors ${shape === 'bar' ? colors.activeTab + ' relative z-10' : colors.inactiveTab} mr-1`}
+                    style={{ marginBottom: shape === 'bar' ? '-1px' : '0' }}
+                  >
+                    棒
+                  </button>
+                  <button
+                    onClick={() => setShape('line')}
+                    className={`px-6 py-2 md:py-3 rounded-t-lg font-bold text-sm md:text-base border border-b-0 transition-colors ${shape === 'line' ? colors.activeTab + ' relative z-10' : colors.inactiveTab}`}
+                    style={{ marginBottom: shape === 'line' ? '-1px' : '0' }}
+                  >
+                    線分
+                  </button>
+                </div>
+
+                {/* Preview Area */}
+                <div className="flex-1 w-full p-8 md:p-12 flex flex-wrap content-start justify-center gap-8 md:gap-12 overflow-y-auto">
+                  
+                  {circles.length > 0 && circles[0].type === 'error' ? (
+                    <div className="text-red-400 font-bold text-xl flex items-center justify-center h-full gap-2 mt-20">
+                      <span>表示できる上限を超えています。</span>
+                    </div>
+                  ) : (
+                    circles.map((circle, index) => (
+                      shape === 'circle' ? (
+                        <FractionCircle key={index} fillCount={circle.fill} denominator={circle.den} />
+                      ) : shape === 'bar' ? (
+                        <FractionBar key={index} fillCount={circle.fill} denominator={circle.den} />
+                      ) : (
+                        <FractionLine key={index} fillCount={circle.fill} denominator={circle.den} />
+                      )
+                    ))
+                  )}
+
+                </div>
+                
+                {/* Descriptive Text (数字および分数の線を黒で統一) */}
+                <div className={`mt-auto flex flex-wrap justify-center items-center gap-4 md:gap-8 px-6 py-8 md:px-10 md:py-8 border-t-2 transition-colors duration-500 ${colors.footerBg} ${colors.border}`}>
+                  <div className="flex items-center gap-4 md:gap-6">
+                    <span className="text-black font-bold text-xl md:text-2xl">分数:</span>
+                    <div className={`flex flex-col items-center bg-white px-6 py-3 md:px-8 md:py-4 rounded-2xl shadow-sm border-2 transform transition-transform hover:scale-105 ${colors.border}`}>
+                      <span className="text-4xl md:text-6xl font-black text-black leading-none min-h-[40px] md:min-h-[60px] flex items-center justify-center">{numerator}</span>
+                      <div className="w-full min-w-[3.5rem] md:min-w-[5rem] h-1 md:h-1.5 bg-black my-2.5 rounded-full"></div>
+                      <span className="text-4xl md:text-6xl font-black text-black leading-none min-h-[40px] md:min-h-[60px] flex items-center justify-center">{denominator}</span>
+                    </div>
+                  </div>
+                  
+                  {numerator !== '' && denominator !== '' && numerator > denominator && denominator > 0 && (
+                    <>
+                      <span className="text-4xl md:text-6xl text-black font-bold">=</span>
+                      <div className={`text-black text-base md:text-xl flex items-center gap-4 md:gap-6 font-bold bg-white px-6 py-3 md:px-8 md:py-4 rounded-2xl shadow-sm border-2 transform transition-transform hover:scale-105 ${colors.border}`}>
+                        <span className="text-4xl md:text-6xl font-black text-black">{Math.floor(numerator/denominator)}</span>
+                        <div className="flex flex-col items-center ml-2">
+                          <span className="text-4xl md:text-6xl font-black leading-none text-black">{numerator % denominator}</span>
+                          <div className="w-full min-w-[3.5rem] md:min-w-[5rem] h-1 md:h-1.5 bg-black my-2.5 rounded-full"></div>
+                          <span className="text-4xl md:text-6xl font-black leading-none text-black">{denominator}</span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Reactをマウント
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
